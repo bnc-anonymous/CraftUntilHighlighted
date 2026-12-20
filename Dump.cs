@@ -8,7 +8,6 @@ using ExileCore2.PoEMemory;
 using ExileCore2.PoEMemory.Components;
 using ExileCore2.PoEMemory.Elements.InventoryElements;
 using ExileCore2.PoEMemory.MemoryObjects;
-using ExileCore2.PoEMemory.Models;
 using ExileCore2.Shared.Enums;
 using RectangleF = ExileCore2.Shared.RectangleF;
 
@@ -28,8 +27,7 @@ namespace CraftUntilHighlighted;
 /// 3. What applying an orb changes: the Mods hash, the item's entity and element addresses, ItemVersion. A dump before
 ///    and after one orb showed ItemVersion is the one to watch.
 ///
-/// Since then it also shows the cursor: which currency is selected and how it was named (SelectedCurrency), and the
-/// cursor element's raw memory for repairing Offsets (RawCursorProbe).
+/// Since then it also shows the cursor: which currency is selected and how it was named (SelectedCurrency).
 ///
 /// Every read goes through Safe, and the dump catches its own throw, so a section that cannot be read says so and the
 /// rest is still written.
@@ -153,31 +151,6 @@ internal static class Dump
             b.AppendLine($"  last stop: {detail}");
     }
 
-    /// <summary>
-    /// ExileCore2's own reading of the item type on the cursor, Cursor.BaseItemType, as its base name and metadata. The
-    /// property is in ExileCore2 builds after 261201 (261211 has it) and not in 261201,
-    /// which this plugin compiles against, so it is asked for by name: "no such property" on a HUD without it. Dump only,
-    /// to compare with SelectedCurrency's reading, which the old client's hash stopped giving on the 1.0 client (dumps
-    /// 2026-12-20 00:01:40 and 00:01:54). Goes through ExileCore2's property, not a raw read.
-    /// </summary>
-    private static string ExileCore2CursorBaseItemType(Element cursor)
-    {
-        var property = cursor?.GetType().GetProperty("BaseItemType");
-
-        if (property == null)
-            return cursor == null ? "no cursor" : "no such property in this ExileCore2 build";
-
-        var value = Safe.Read(() => property.GetValue(cursor), null);
-
-        return value switch
-        {
-            null => "null",
-            BaseItemType itemType => $"{Safe.Read(itemType, static t => t.BaseName, "?")} " +
-                                     $"({Safe.Read(itemType, static t => t.Metadata, "?")})",
-            _ => $"a {value.GetType().Name}: {value}",
-        };
-    }
-
     private static void DescribeCursor(StringBuilder b, GameController gc, NormalInventoryItem item,
         CraftUntilHighlightedSettings settings)
     {
@@ -198,21 +171,21 @@ internal static class Dump
               $"action sound \"{Safe.Read(cursor, static c => c.ActionSound, "?")}\"");
 
         var selected = SelectedCurrency.BaseItemTypeIfSelected(gc);
-        var row = SelectedCurrency.BaseItemTypeRowOnCursor(gc);
+        var onCursor = SelectedCurrency.CursorBaseItemType(cursor);
 
         b.AppendLine($"  currency selected: {Safe.Read(selected, static t => t?.BaseName, null) ?? "none"} " +
                      $"({Safe.Read(selected, static t => t?.Metadata, null) ?? "-"}), on Allowed currencies: " +
-                     $"{SelectedCurrency.IsAllowed(selected, settings)}; BaseItemTypes row at " +
-                     $"+0x{OffsetRepair.CursorSelectedBaseItemTypeRowOffset:X} 0x{row:X} names " +
-                     $"{Safe.Read(SelectedCurrency.BaseItemTypeOfRow(gc, row), static t => t?.BaseName, null) ?? "nothing"}" +
-                     (OffsetRepair.LastSearch.Length > 0 ? $"; offset repair: {OffsetRepair.LastSearch}" : ""));
-
-        b.AppendLine($"  ExileCore2 Cursor.BaseItemType: {ExileCore2CursorBaseItemType(cursor)}");
+                     $"{SelectedCurrency.IsAllowed(selected, settings)}");
+        b.AppendLine($"  ExileCore2 Cursor.BaseItemType: " +
+                     (SelectedCurrency.HasCursorBaseItemType == false
+                         ? "no such property in this HUD's ExileCore2"
+                         : onCursor == null
+                             ? "none"
+                             : $"{Safe.Read(onCursor, static t => t.BaseName, "?")} ({Safe.Read(onCursor, static t => t.Metadata, "?")})"));
 
         // The cursor element and what is under it, with each element's texture and entity. None of it names a right-clicked
-        // currency (dumps 2026-10-27 10:49: no texture, no entity, the same for all three Chaos Orbs), which is why
-        // SelectedCurrency reads the base item type's row raw; kept because a picked-up item reads as a child here with its entity
-        // (a tablet, AutoExpedition, 2026-10-13).
+        // currency (dumps 2026-10-27 10:49: no texture, no entity, the same for all three Chaos Orbs); kept because a
+        // picked-up item reads as a child here with its entity (a tablet, AutoExpedition, 2026-10-13).
         b.AppendLine($"  IngameUi.Cursor element: {DescribeElement(cursor)}");
         DescribeChildren(b, cursor, "    ", 0, 4);
 
@@ -241,8 +214,6 @@ internal static class Dump
             ? "  craft square: none, no crafting item found"
             : $"  craft square: {Rect(square)} inside crafting item {Rect(itemRect)}; " +
               $"mouse inside the square: {CraftingSlot.Contains(square, mouse)}");
-
-        RawCursorProbe.Describe(b, gc, cursor);
     }
 
     private static void DescribeHover(StringBuilder b, GameController gc)
