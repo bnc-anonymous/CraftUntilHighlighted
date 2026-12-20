@@ -8,6 +8,7 @@ using ExileCore2.PoEMemory;
 using ExileCore2.PoEMemory.Components;
 using ExileCore2.PoEMemory.Elements.InventoryElements;
 using ExileCore2.PoEMemory.MemoryObjects;
+using ExileCore2.PoEMemory.Models;
 using ExileCore2.Shared.Enums;
 using RectangleF = ExileCore2.Shared.RectangleF;
 
@@ -152,6 +153,32 @@ internal static class Dump
             b.AppendLine($"  last stop: {detail}");
     }
 
+    /// <summary>
+    /// ExileCore2's own reading of the item type on the cursor, Cursor.BaseItemType, as its base name and metadata. The
+    /// property is in ExileCore2 builds after 261201 (261211 has it) and not in 261201,
+    /// which this plugin compiles against, so it is asked for by name: "no such property" on a HUD without it. Dump only,
+    /// to see whether it names the right-clicked currency on the 1.0 client, where the hash at
+    /// Offsets.CursorSelectedBaseItemTypeHash reads 0 (dumps 2026-12-20 00:01:40 and 00:01:54). Goes through
+    /// ExileCore2's property, not a raw read.
+    /// </summary>
+    private static string ExileCore2CursorBaseItemType(Element cursor)
+    {
+        var property = cursor?.GetType().GetProperty("BaseItemType");
+
+        if (property == null)
+            return cursor == null ? "no cursor" : "no such property in this ExileCore2 build";
+
+        var value = Safe.Read(() => property.GetValue(cursor), null);
+
+        return value switch
+        {
+            null => "null",
+            BaseItemType itemType => $"{Safe.Read(itemType, static t => t.BaseName, "?")} " +
+                                     $"({Safe.Read(itemType, static t => t.Metadata, "?")})",
+            _ => $"a {value.GetType().Name}: {value}",
+        };
+    }
+
     private static void DescribeCursor(StringBuilder b, GameController gc, NormalInventoryItem item,
         CraftUntilHighlightedSettings settings)
     {
@@ -180,6 +207,8 @@ internal static class Dump
                      $"+0x{OffsetRepair.CursorSelectedBaseItemTypeHashOffset:X} 0x{hash:X8} names " +
                      $"{Safe.Read(SelectedCurrency.BaseItemTypeOfHash(gc, hash), static t => t?.BaseName, null) ?? "nothing"}" +
                      (OffsetRepair.LastSearch.Length > 0 ? $"; offset repair: {OffsetRepair.LastSearch}" : ""));
+
+        b.AppendLine($"  ExileCore2 Cursor.BaseItemType: {ExileCore2CursorBaseItemType(cursor)}");
 
         // The cursor element and what is under it, with each element's texture and entity. None of it names a right-clicked
         // currency (dumps 2026-10-27 10:49: no texture, no entity, the same for all three Chaos Orbs), which is why
