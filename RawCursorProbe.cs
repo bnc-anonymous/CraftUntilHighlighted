@@ -7,10 +7,10 @@ using ExileCore2.Shared.Interfaces;
 namespace CraftUntilHighlighted;
 
 /// <summary>
-/// The dump's raw view of the cursor element, for repairing Offsets after a patch: every 4 bytes of its first ProbeBytes
-/// tried as a BaseItemTypes hash, with the ones that name a base item type listed, then the bytes 8 at a time, each split
-/// into two ints, with any readable text a pointer leads to. Reads only, and only when a dump is written. See Offsets for
-/// how to use it.
+/// The dump's raw view of the cursor element, for repairing Offsets after a patch: every 8 bytes of its first ProbeBytes
+/// tried as a BaseItemTypes row address and every 4 bytes as a BaseItemTypes hash, with the ones that name a base item
+/// type listed, then the bytes 8 at a time, each split into two ints, with any readable text a pointer leads to. Reads
+/// only, and only when a dump is written. See Offsets for how to use it.
 /// </summary>
 internal static class RawCursorProbe
 {
@@ -42,9 +42,31 @@ internal static class RawCursorProbe
             return;
         }
 
-        // Every 4 bytes tried as a BaseItemTypes hash: the offset whose line names the selected currency is
-        // Offsets.CursorSelectedBaseItemTypeHash. A dictionary lookup each, so the whole element costs little.
-        b.AppendLine($"  4-byte values that name a base item type (Offsets.CursorSelectedBaseItemTypeHash is +0x{Offsets.CursorSelectedBaseItemTypeHash:X}):");
+        // Every 8 bytes tried as a BaseItemTypes row address: the offset whose line names the selected currency is
+        // Offsets.CursorSelectedBaseItemTypeRow. A dictionary lookup each, so the whole element costs little.
+        b.AppendLine($"  8-byte values that are a BaseItemTypes row (Offsets.CursorSelectedBaseItemTypeRow is " +
+                     $"+0x{Offsets.CursorSelectedBaseItemTypeRow:X}; ContentsAddr holds " +
+                     $"{Safe.Read(gc, static g => g.Files.BaseItemTypes.ContentsAddr.Count, -1)} rows):");
+
+        var rows = 0;
+
+        for (var offset = 0; offset < ProbeBytes; offset += 8)
+        {
+            var value = BitConverter.ToInt64(bytes, offset);
+
+            if (SelectedCurrency.BaseItemTypeOfRow(gc, value) is not { } itemType)
+                continue;
+
+            rows++;
+            b.AppendLine($"    +0x{offset:X3} 0x{value:X}: {Safe.Read(itemType, static t => t.BaseName, "?")} - " +
+                         $"{Safe.Read(itemType, static t => t.Metadata, "?")}, hash 0x{Safe.Read(itemType, static t => t.Hash, 0u):X8}");
+        }
+
+        if (rows == 0)
+            b.AppendLine("    none");
+
+        // Every 4 bytes tried as a BaseItemTypes hash, which is how the old client held the selection (+0x484).
+        b.AppendLine("  4-byte values that name a base item type by hash (the old client's reading):");
 
         var named = 0;
 

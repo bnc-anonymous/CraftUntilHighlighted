@@ -10,11 +10,13 @@ namespace CraftUntilHighlighted;
 /// Which currency is right-clicked for use, and whether it is on the Allowed currencies list.
 ///
 /// ExileCore2 does not name the selection. A right-clicked stack stays where it is and the Cursor1 inventory stays
-/// empty; IngameUi.Cursor.ActionString is per kind of action, the same "reroll" for Chaos, Greater Chaos and Perfect
-/// Chaos Orbs; and IngameUi.Cursor.Action holds the selected stack's ItemVersion, not its kind (dumps 2026-10-26 and
-/// 2026-10-27). So the selection comes from the selected stack's base item type hash, read off the cursor element at the offset
-/// in Offsets (as OffsetRepair has it this session), looked up with Files.BaseItemTypes.GetByHash and taken only when it
-/// names a currency (metadata under Metadata/Items/Currency/). A selection that cannot be named is never allowed.
+/// empty; IngameUi.Cursor.ActionString and ActionSound are per kind of action, the same "reroll" for Chaos, Greater Chaos
+/// and Perfect Chaos Orbs (the action string on the old client, the action sound on the 1.0 client, where the action
+/// string is a sound file); and IngameUi.Cursor.Action held the selected stack's ItemVersion on the old client and reads
+/// UseItem on the 1.0 client (dumps 2026-10-26, 2026-10-27 and 2026-12-20). So the selection comes from the selected
+/// stack's row in BaseItemTypes.dat, a pointer read off the cursor element at the offset in Offsets (as OffsetRepair has
+/// it this session), looked up in Files.BaseItemTypes.ContentsAddr and taken only when it names a currency (metadata
+/// under Metadata/Items/Currency/). A selection that cannot be named is never allowed.
 /// </summary>
 internal static class SelectedCurrency
 {
@@ -35,10 +37,11 @@ internal static class SelectedCurrency
         if (string.IsNullOrEmpty(Safe.Read(gc, static g => g.IngameState.IngameUi.Cursor?.ActionString, "")))
             return null;
 
-        // Naming no currency while one is selected is how a moved offset shows; OffsetRepair looks for it once per selection.
-        return CurrencyOfHash(gc, BaseItemTypeHashOnCursor(gc)) ??
-               CurrencyOfHash(gc, OffsetRepair.FindCursorSelectedBaseItemTypeHash(gc,
-                   h => Safe.Read(CurrencyOfHash(gc, h), static t => t?.Metadata, null)));
+        // Naming no currency while one is selected is how a moved offset shows; OffsetRepair looks for it once per kind of
+        // selection.
+        return CurrencyOfRow(gc, BaseItemTypeRowOnCursor(gc)) ??
+               CurrencyOfRow(gc, OffsetRepair.FindCursorSelectedBaseItemTypeRow(gc,
+                   row => Safe.Read(CurrencyOfRow(gc, row), static t => t?.Metadata, null)));
     }
 
     /// <summary>Whether a currency is right-clicked for use and it is on the Allowed currencies list.</summary>
@@ -71,26 +74,40 @@ internal static class SelectedCurrency
     }
 
     /// <summary>
-    /// The uint at OffsetRepair.CursorSelectedBaseItemTypeHashOffset in the cursor element: the selected stack's base item type
-    /// hash while a currency is selected (see Offsets). 0 when it cannot be read.
+    /// The pointer at OffsetRepair.CursorSelectedBaseItemTypeRowOffset in the cursor element: the selected stack's row in
+    /// BaseItemTypes.dat while a currency is selected (see Offsets). 0 when it cannot be read.
     /// </summary>
-    public static uint BaseItemTypeHashOnCursor(GameController gc)
+    public static long BaseItemTypeRowOnCursor(GameController gc)
     {
         var memory = Safe.Read(gc, static g => g.Memory, null);
         var cursorAddress = Safe.Read(gc, static g => g.IngameState.IngameUi.Cursor.Address, 0L);
 
         return memory == null || cursorAddress == 0L
-            ? 0u
-            : Safe.Read(() => memory.Read<uint>(cursorAddress + OffsetRepair.CursorSelectedBaseItemTypeHashOffset), 0u);
+            ? 0L
+            : Safe.Read(() => memory.Read<long>(cursorAddress + OffsetRepair.CursorSelectedBaseItemTypeRowOffset), 0L);
     }
 
-    /// <summary>The base item type a BaseItemTypes hash names, or null.</summary>
+    /// <summary>
+    /// The base item type whose BaseItemTypes.dat row is at an address, or null: a lookup in
+    /// Files.BaseItemTypes.ContentsAddr, which ExileCore2 keys by row address. Not GetFromAddress: its body does not
+    /// decompile, so whether it would read a value that is not a row into ExileCore2's tables is not known, and a wrong
+    /// offset or OffsetRepair's search hands it exactly such values. A dictionary lookup cannot.
+    /// </summary>
+    public static BaseItemType BaseItemTypeOfRow(GameController gc, long row) =>
+        row == 0L
+            ? null
+            : Safe.Read(() => gc.Files.BaseItemTypes.ContentsAddr.TryGetValue(row, out var itemType) ? itemType : null, null);
+
+    /// <summary>The base item type a BaseItemTypes hash names, or null. The old client's reading; the dump still lists them.</summary>
     public static BaseItemType BaseItemTypeOfHash(GameController gc, uint hash) =>
         hash == 0u ? null : Safe.Read(() => gc.Files.BaseItemTypes.GetByHash(hash), null);
 
-    /// <summary>The currency base item type a hash names, or null when it names nothing or something that is not currency.</summary>
-    private static BaseItemType CurrencyOfHash(GameController gc, uint hash) =>
-        BaseItemTypeOfHash(gc, hash) is { } itemType &&
+    /// <summary>
+    /// The currency base item type a BaseItemTypes row address names, or null when it names nothing or something that is
+    /// not currency.
+    /// </summary>
+    private static BaseItemType CurrencyOfRow(GameController gc, long row) =>
+        BaseItemTypeOfRow(gc, row) is { } itemType &&
         Safe.Read(itemType, static t => t.Metadata, "").StartsWith(CurrencyPath, StringComparison.Ordinal)
             ? itemType
             : null;

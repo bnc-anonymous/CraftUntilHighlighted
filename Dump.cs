@@ -157,9 +157,8 @@ internal static class Dump
     /// ExileCore2's own reading of the item type on the cursor, Cursor.BaseItemType, as its base name and metadata. The
     /// property is in ExileCore2 builds after 261201 (261211 has it) and not in 261201,
     /// which this plugin compiles against, so it is asked for by name: "no such property" on a HUD without it. Dump only,
-    /// to see whether it names the right-clicked currency on the 1.0 client, where the hash at
-    /// Offsets.CursorSelectedBaseItemTypeHash reads 0 (dumps 2026-12-20 00:01:40 and 00:01:54). Goes through
-    /// ExileCore2's property, not a raw read.
+    /// to compare with SelectedCurrency's reading, which the old client's hash stopped giving on the 1.0 client (dumps
+    /// 2026-12-20 00:01:40 and 00:01:54). Goes through ExileCore2's property, not a raw read.
     /// </summary>
     private static string ExileCore2CursorBaseItemType(Element cursor)
     {
@@ -199,20 +198,20 @@ internal static class Dump
               $"action sound \"{Safe.Read(cursor, static c => c.ActionSound, "?")}\"");
 
         var selected = SelectedCurrency.BaseItemTypeIfSelected(gc);
-        var hash = SelectedCurrency.BaseItemTypeHashOnCursor(gc);
+        var row = SelectedCurrency.BaseItemTypeRowOnCursor(gc);
 
         b.AppendLine($"  currency selected: {Safe.Read(selected, static t => t?.BaseName, null) ?? "none"} " +
                      $"({Safe.Read(selected, static t => t?.Metadata, null) ?? "-"}), on Allowed currencies: " +
-                     $"{SelectedCurrency.IsAllowed(selected, settings)}; base item type hash at " +
-                     $"+0x{OffsetRepair.CursorSelectedBaseItemTypeHashOffset:X} 0x{hash:X8} names " +
-                     $"{Safe.Read(SelectedCurrency.BaseItemTypeOfHash(gc, hash), static t => t?.BaseName, null) ?? "nothing"}" +
+                     $"{SelectedCurrency.IsAllowed(selected, settings)}; BaseItemTypes row at " +
+                     $"+0x{OffsetRepair.CursorSelectedBaseItemTypeRowOffset:X} 0x{row:X} names " +
+                     $"{Safe.Read(SelectedCurrency.BaseItemTypeOfRow(gc, row), static t => t?.BaseName, null) ?? "nothing"}" +
                      (OffsetRepair.LastSearch.Length > 0 ? $"; offset repair: {OffsetRepair.LastSearch}" : ""));
 
         b.AppendLine($"  ExileCore2 Cursor.BaseItemType: {ExileCore2CursorBaseItemType(cursor)}");
 
         // The cursor element and what is under it, with each element's texture and entity. None of it names a right-clicked
         // currency (dumps 2026-10-27 10:49: no texture, no entity, the same for all three Chaos Orbs), which is why
-        // SelectedCurrency reads the base item type hash raw; kept because a picked-up item reads as a child here with its entity
+        // SelectedCurrency reads the base item type's row raw; kept because a picked-up item reads as a child here with its entity
         // (a tablet, AutoExpedition, 2026-10-13).
         b.AppendLine($"  IngameUi.Cursor element: {DescribeElement(cursor)}");
         DescribeChildren(b, cursor, "    ", 0, 4);
