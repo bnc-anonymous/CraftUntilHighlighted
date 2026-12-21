@@ -14,8 +14,8 @@ namespace CraftUntilHighlighted;
 /// <summary>
 /// The item in the currency stash tab's crafting slot, and the craft square drawn at its bottom-left.
 ///
-/// The item is read at a fixed path of child indices below StashElement, CraftingItemPath, rather than found by
-/// searching the tab. The path was read off dumps of 2026-10-26 and DevTree agrees with it. It is checked on every read:
+/// The item is read at a fixed path of child indices below the visible tab, CraftingItemPathFromVisibleStash, rather
+/// than found by searching the tab. The path was read off dumps of 2026-10-26 and 2026-12-21. It is checked on every read:
 /// the visible tab must be a currency tab, and the element at the path must hold an item with Mods outside
 /// Metadata/Items/Currency/ (the rule Artisan, a PoE1 plugin, used to find the crafting slot by search). A patch that
 /// reorders the stash's elements fails that check and reports itself rather than crafting on the wrong element.
@@ -29,11 +29,16 @@ internal static class CraftingSlot
     private const string CurrencyPath = "Metadata/Items/Currency/";
 
     /// <summary>
-    /// Child indices from StashElement to the crafting slot's item: [2,0,0,0,1,1,0,0] is the visible tab (VisibleStash),
-    /// its child 4 the crafting slot, and that slot's child 0 the item. Read off the element tree in the dumps of
-    /// 2026-10-26 00:52 to 01:02 (a currency tab, 1440p client) and seen in DevTree.
+    /// Child indices from the visible tab (StashElement.VisibleStash) to the crafting slot's item: child 4 is the
+    /// crafting slot, and its child 0 the item.
+    ///
+    /// The path starts at VisibleStash rather than at StashElement because the step above the tab is the tab's index.
+    /// StashElement [2,0,0,0,1,1] holds one child per stash tab, and VisibleStash is that child's child 0: at
+    /// [2,0,0,0,1,1,0,0] with the currency tab at visible tab index 0 (dumps of 2026-10-26 and 2026-10-27), and at
+    /// [2,0,0,0,1,1,9,0] with it at index 9 of 27 (dump of 2026-12-21 17:04:57, the item at [..,9,0,4,0]). A path from
+    /// StashElement finds the item only while the currency tab keeps the position it had when the path was read.
     /// </summary>
-    private static readonly int[] CraftingItemPath = [2, 0, 0, 0, 1, 1, 0, 0, 4, 0];
+    private static readonly int[] CraftingItemPathFromVisibleStash = [4, 0];
 
     /// <summary>Child indices from StashElement to the search bar: the "Highlight Items" label and the box beside it.</summary>
     private static readonly int[] SearchBarPath = [3];
@@ -137,7 +142,7 @@ internal static class CraftingSlot
         if (stash == null || Safe.Read(stash, static s => s.InvType, InventoryType.InvalidInventory) != InventoryType.CurrencyStash)
             return null;
 
-        var element = Safe.Read(gc, static g => ChildAtPath(g.IngameState.IngameUi.StashElement, CraftingItemPath), null);
+        var element = Safe.Read(stash, static s => ChildAtPath(s, CraftingItemPathFromVisibleStash), null);
         var item = Safe.Read(element, static e => e?.AsObject<NormalInventoryItem>(), null);
 
         return IsCraftable(item) ? item : null;
@@ -163,7 +168,7 @@ internal static class CraftingSlot
             return null;
         }
 
-        var element = Safe.Read(gc, static g => ChildAtPath(g.IngameState.IngameUi.StashElement, CraftingItemPath), null);
+        var element = Safe.Read(stash, static s => ChildAtPath(s, CraftingItemPathFromVisibleStash), null);
 
         if (element == null)
         {
